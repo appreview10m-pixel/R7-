@@ -437,6 +437,210 @@ jobs:
                 if (!wa) i.putExtra("sms_body", text);
                 go(i, "मैसेज तैयार है, भेजने का बटन आप दबाएँ");
               } else if (has(t, "torch")) {
+                boolean off = has(t, "\\b              public void onRmsChanged(float v) {}
+                public void onBufferReceived(byte[] d) {}
+                public void onEndOfSpeech() {}
+                public void onPartialResults(Bundle p) {}
+                public void onEvent(int t, Bundle p) {}
+              });
+
+              button.setOnClickListener(v -> {
+                if (on) { stop(); return; }
+                if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
+                  requestPermissions(new String[]{
+                    "android.permission.RECORD_AUDIO",
+                    "android.permission.CALL_PHONE",
+                    "android.permission.READ_CONTACTS"
+                  }, 1);
+                  return;
+                }
+                if (getPreferences(0).getString("key", "").isEmpty()) {
+                  settings();
+                  return;
+                }
+                on = true;
+                button.setText("R7 Stop");
+                listen();
+              });
+
+              android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+              if (sm != null && !getPreferences(0).getBoolean("pinned", false) && sm.isRequestPinShortcutSupported()
+                  && !Intent.ACTION_ASSIST.equals(getIntent().getAction())) {
+                sm.requestPinShortcut(new android.content.pm.ShortcutInfo.Builder(this, "r7")
+                  .setShortLabel("R7")
+                  .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+                  .setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN))
+                  .build(), null);
+                getPreferences(0).edit().putBoolean("pinned", true).apply();
+              }
+
+              if (Intent.ACTION_ASSIST.equals(getIntent().getAction())
+                  && checkSelfPermission("android.permission.RECORD_AUDIO") == 0) {
+                once = on = awake = true;
+                button.setText("R7 Stop");
+              }
+            }
+
+            @Override protected void onStart() {
+              super.onStart();
+              visible = true;
+              if (on) listen();
+            }
+
+            @Override protected void onStop() {
+              super.onStop();
+              visible = false;
+              ear.cancel();
+            }
+
+            @Override protected void onDestroy() {
+              super.onDestroy();
+              if (ear != null) ear.destroy();
+              if (voice != null) voice.shutdown();
+            }
+
+            void listen() {
+              if (!on || !visible || ear == null) return;
+              Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+              i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+              i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+              ear.cancel();
+              ear.startListening(i);
+            }
+
+            void stop() {
+              on = false;
+              awake = false;
+              if (ear != null) ear.cancel();
+              if (voice != null) voice.stop();
+              button.setText("R7 Start");
+            }
+
+            void show(String s) {
+              ui.post(() -> log.setText(s + "\n\n" + log.getText()));
+            }
+
+            void say(String s) {
+              show("R7: " + s);
+              if (voice == null) return;
+              voice.setSpeechRate((getPreferences(0).getInt("rate", 5) + 5) / 10f);
+              voice.setPitch((getPreferences(0).getInt("pitch", 5) + 5) / 10f);
+              if (on) voice.speak(s, TextToSpeech.QUEUE_FLUSH, null, "r7");
+            }
+
+            static boolean has(String text, String regex) {
+              return java.util.regex.Pattern.compile(regex).matcher(text).find();
+            }
+
+            String wake() {
+              String n = getPreferences(0).getString("name", "");
+              return n.isEmpty() ? WAKE : "(?i)" + java.util.regex.Pattern.quote(n) + "|" + WAKE.substring(4);
+            }
+
+            EditText field(LinearLayout v, String label, String pref, int type) {
+              TextView t = new TextView(this);
+              t.setText(label);
+              EditText e = new EditText(this);
+              e.setInputType(type);
+              e.setText(getPreferences(0).getString(pref, ""));
+              v.addView(t);
+              v.addView(e);
+              return e;
+            }
+
+            SeekBar slider(LinearLayout v, String label, String pref) {
+              TextView t = new TextView(this);
+              t.setText(label);
+              SeekBar b = new SeekBar(this);
+              b.setMax(20);
+              b.setProgress(getPreferences(0).getInt(pref, 5));
+              v.addView(t);
+              v.addView(b);
+              return b;
+            }
+
+            CheckBox tick(LinearLayout v, String label, String pref, boolean start) {
+              CheckBox c = new CheckBox(this);
+              c.setText(label);
+              c.setChecked(getPreferences(0).getBoolean(pref, start));
+              v.addView(c);
+              return c;
+            }
+
+            void settings() {
+              LinearLayout v = new LinearLayout(this);
+              v.setOrientation(LinearLayout.VERTICAL);
+              v.setPadding(50, 20, 50, 20);
+              EditText k = field(v, "Gemini API key", "key", 129);
+              EditText name = field(v, "Assistant ka doosra naam (R7 bhi chalega)", "name", 1);
+              SeekBar rate = slider(v, "Bolne ki raftaar", "rate");
+              SeekBar pitch = slider(v, "Awaaz patli / bhari", "pitch");
+              CheckBox need = tick(v, "Kaam se pehle naam bolna zaroori", "wake", true);
+              CheckBox english = tick(v, "Jawab English mein", "english", false);
+              ScrollView sv = new ScrollView(this);
+              sv.addView(v);
+              new android.app.AlertDialog.Builder(this).setTitle("Settings").setView(sv)
+                .setPositiveButton("Save", (d, w) -> getPreferences(0).edit()
+                  .putString("key", k.getText().toString().trim())
+                  .putString("name", name.getText().toString().trim())
+                  .putInt("rate", rate.getProgress()).putInt("pitch", pitch.getProgress())
+                  .putBoolean("wake", need.isChecked()).putBoolean("english", english.isChecked()).apply())
+                .setNegativeButton("Cancel", null).show();
+            }
+
+            void heard(String q) {
+              if (!awake && getPreferences(0).getBoolean("wake", true) && !has(q, wake())) { listen(); return; }
+              q = q.replaceAll(wake(), "").trim();
+              if (q.isEmpty()) { awake = true; say("जी, क्या मदद करूँ?"); return; }
+              awake = false;
+              show("Aap: " + q);
+              try { run(q, q.toLowerCase()); }
+              catch (Exception e) { show(String.valueOf(e.getMessage())); say("यह काम नहीं हो सका"); }
+            }
+
+            void go(Intent i, String msg) {
+              try {
+                startActivity(i);
+                say(msg);
+              } catch (Exception e) {
+                say("यह ऐप या सुविधा मौजूद नहीं है");
+              }
+            }
+
+            void run(String q, String t) throws Exception {
+              SharedPreferences p = getPreferences(0);
+              if (has(t, "\\b(password|passcode|pin|otp)\\b")) {
+                say("पासवर्ड, पिन या ओटीपी मैं नहीं बताता");
+              } else if (has(t, "\\bnotes?\\b|\\blist\\b")) {
+                if (has(t, "delete|clear|saaf")) { p.edit().remove("notes").apply(); say("सारे नोट्स हटा दिए"); }
+                else if (has(t, "sunao|read|batao|dikhao")) say("आपके नोट्स: " + p.getString("notes", "कुछ नहीं"));
+                else { p.edit().putString("notes", p.getString("notes", "") + q + ". ").apply(); say("नोट लिख लिया"); }
+              } else if (has(t, "timer")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(t);
+                if (!m.find()) { say("कितने मिनट? आर सेवन के साथ दोबारा बोलें"); return; }
+                int n = Integer.parseInt(m.group()) * (has(t, "second") ? 1 : 60);
+                go(new Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, n)
+                  .putExtra(AlarmClock.EXTRA_SKIP_UI, true), "टाइमर लगा दिया");
+              } else if (has(t, "alarm|reminder|yaad dila")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,2})(?:[: .](\\d{2}))?").matcher(t);
+                if (has(t, "band|off|cancel") || !m.find()) { go(new Intent(AlarmClock.ACTION_SHOW_ALARMS), "अलार्म की लिस्ट"); return; }
+                int h = Integer.parseInt(m.group(1));
+                if (has(t, "p\\.?m|shaam|raat") && h < 12) h += 12;
+                int min = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+                go(new Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
+                  .putExtra(AlarmClock.EXTRA_MINUTES, min).putExtra(AlarmClock.EXTRA_MESSAGE, q),
+                  "अलार्म " + h + " बज कर " + min + " मिनट");
+              } else if (has(t, "\\bcall\\b")) {
+                if (has(t, "\\bend\\b|kaat|cut|band")) say("कॉल काटना अभी इस ऐप में नहीं है");
+                else call(t.replaceAll("\\b(call|karo|kar do|lagao|milao|ko)\\b", "").trim());
+              } else if (has(t, "message|sms|whatsapp.*(likho|bhejo)")) {
+                String text = q.replaceAll("(?i)\\b(message|sms|whatsapp|likho|bhejo|karo)\\b", "").trim();
+                boolean wa = has(t, "whatsapp");
+                Intent i = new Intent(wa ? Intent.ACTION_VIEW : Intent.ACTION_SENDTO,
+                  Uri.parse(wa ? "whatsapp://send?text=" + Uri.encode(text) : "smsto:"));
+                if (!wa) i.putExtra("sms_body", text);
+                go(i, "मैसेज तैयार है, भेजने का बटन आप दबाएँ");
+              } else if (has(t, "torch")) {
                 boolean off = has(t, "\\b       static boolean has(String text, String regex) {
               return java.util.regex.Pattern.compile(regex).matcher(text).find();
             }
