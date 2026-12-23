@@ -1,4 +1,4 @@
-namename: Build R7 APK
+name: Build R7 APK
 on:
   push:
   workflow_dispatch:
@@ -15,12 +15,14 @@ jobs:
           gradle-version: '8.9'
       - name: Write project
         run: |
-          mkdir -p app/src/main/java/com/r7/app
+          mkdir -p app/src/main/java/com/r7/app app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+
           cat > settings.gradle << 'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           include ':app'
           EOF
+
           cat > app/build.gradle << 'EOF'
           plugins { id 'com.android.application' version '8.7.3' }
           android {
@@ -33,8 +35,56 @@ jobs:
               versionCode 1
               versionName '1.0'
             }
+            buildTypes {
+              release {
+                minifyEnabled false
+              }
+            }
           }
           EOF
+
+          cat > app/src/main/res/drawable/ic_r7_logo.xml << 'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+            <path
+                android:fillColor="#0B0B18"
+                android:pathData="M0,0h108v108h-108z"/>
+            <path
+                android:fillColor="#7C4DFF"
+                android:pathData="M54,22A32,32 0 1,0 86,54A32,32 0 0,0 54,22z"/>
+            <path
+                android:fillColor="#00BCD4"
+                android:pathData="M54,28A26,26 0 1,1 28,54A26,26 0 0,1 54,28z"/>
+            <path
+                android:fillColor="#0E1024"
+                android:pathData="M54,32A22,22 0 1,0 76,54A22,22 0 0,0 54,32z"/>
+            <path
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="4.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:fillColor="#00000000"
+                android:pathData="M42,66 L42,42 L53,42 C57.5,42 60,44.5 60,48 C60,51.5 57.5,54 53,54 L42,54 M52,54 L61,66 M65,42 L77,42 L68,66"/>
+          </vector>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml << 'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@drawable/ic_r7_logo"/>
+            <foreground android:drawable="@drawable/ic_r7_logo"/>
+          </adaptive-icon>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml << 'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@drawable/ic_r7_logo"/>
+            <foreground android:drawable="@drawable/ic_r7_logo"/>
+          </adaptive-icon>
+          EOF
+
           cat > app/src/main/AndroidManifest.xml << 'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -47,7 +97,11 @@ jobs:
               <intent><action android:name="android.speech.RecognitionService"/></intent>
               <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
             </queries>
-            <application android:label="R7 Voice Assistant" android:icon="@android:drawable/ic_btn_speak_now" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <application
+                android:label="R7 Voice Assistant"
+                android:icon="@mipmap/ic_launcher"
+                android:roundIcon="@mipmap/ic_launcher_round"
+                android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
@@ -61,6 +115,7 @@ jobs:
             </application>
           </manifest>
           EOF
+
           cat > app/src/main/java/com/r7/app/MainActivity.java << 'EOF'
           package com.r7.app;
 
@@ -69,6 +124,8 @@ jobs:
           import android.hardware.camera2.CameraManager;
           import android.media.AudioManager;
           import android.provider.AlarmClock;
+          import android.provider.ContactsContract;
+          import android.database.Cursor;
           import android.view.KeyEvent;
           import android.net.Uri;
           import android.os.*;
@@ -79,6 +136,7 @@ jobs:
           import java.io.*;
           import java.net.*;
           import java.util.*;
+          import java.util.concurrent.Executors;
           import org.json.*;
 
           public class MainActivity extends Activity {
@@ -87,57 +145,84 @@ jobs:
             SpeechRecognizer ear;
             TextToSpeech voice;
             TextView log;
-            EditText key;
             Button button;
-            boolean on, awake, once;
+            boolean on, awake, once, visible;
 
             @Override public void onCreate(Bundle b) {
               super.onCreate(b);
               getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
               LinearLayout box = new LinearLayout(this);
               box.setOrientation(LinearLayout.VERTICAL);
               box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-              box.setPadding(40, 90, 40, 40);
+              box.setPadding(40, 80, 40, 40);
               box.setBackgroundColor(0xFF0B0B18);
+
               Button settings = new Button(this);
               settings.setText("⚙ Settings");
               settings.setOnClickListener(v -> settings());
+
+              ImageView logoView = new ImageView(this);
+              logoView.setImageResource(R.drawable.ic_r7_logo);
+              LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(160, 160);
+              logoParams.setMargins(0, 20, 0, 12);
+
               TextView title = new TextView(this);
               title.setText("R7 Voice Assistant");
               title.setTextSize(24);
               title.setTextColor(0xFFFFFFFF);
               title.setGravity(17);
+
               android.graphics.drawable.GradientDrawable orb = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF7C4DFF, 0xFF00BCD4});
               orb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+
               button = new Button(this);
               button.setText("R7 Start");
               button.setTextSize(20);
               button.setTextColor(0xFFFFFFFF);
               button.setBackground(orb);
-              LinearLayout.LayoutParams round = new LinearLayout.LayoutParams(480, 480);
-              round.setMargins(0, 60, 0, 60);
+              LinearLayout.LayoutParams round = new LinearLayout.LayoutParams(440, 440);
+              round.setMargins(0, 40, 0, 40);
+
               log = new TextView(this);
-              log.setTextSize(18);
+              log.setTextSize(17);
               log.setTextColor(0xFFE0E0E0);
+
               ScrollView scroll = new ScrollView(this);
               scroll.addView(log);
+
               box.addView(settings);
+              box.addView(logoView, logoParams);
               box.addView(title);
               box.addView(button, round);
               box.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
               setContentView(box);
-              voice = new TextToSpeech(this, s -> voice.setLanguage(new Locale("hi", "IN")));
+
+              voice = new TextToSpeech(this, s -> {
+                if (s == TextToSpeech.SUCCESS) {
+                  voice.setLanguage(new Locale("hi", "IN"));
+                }
+              });
               voice.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 public void onStart(String id) {}
-                public void onDone(String id) { ui.post(() -> { if (once && !awake) finishAndRemoveTask(); else listen(); }); }
-                public void onError(String id) { ui.post(() -> listen()); }
+                public void onDone(String id) {
+                  ui.post(() -> {
+                    if (once && !awake) finishAndRemoveTask();
+                    else listen();
+                  });
+                }
+                public void onError(String id) {
+                  ui.post(() -> listen());
+                }
               });
+
               ear = SpeechRecognizer.createSpeechRecognizer(this);
               ear.setRecognitionListener(new RecognitionListener() {
                 public void onResults(Bundle r) {
                   ArrayList<String> list = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                  if (list == null || list.isEmpty()) listen(); else heard(list.get(0));
+                  if (list == null || list.isEmpty()) listen();
+                  else heard(list.get(0));
                 }
                 public void onError(int e) {
                   if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -154,27 +239,37 @@ jobs:
                 public void onPartialResults(Bundle p) {}
                 public void onEvent(int t, Bundle p) {}
               });
+
               button.setOnClickListener(v -> {
                 if (on) { stop(); return; }
                 if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
-                  requestPermissions(new String[]{"android.permission.RECORD_AUDIO", "android.permission.CALL_PHONE", "android.permission.READ_CONTACTS"}, 1);
+                  requestPermissions(new String[]{
+                    "android.permission.RECORD_AUDIO",
+                    "android.permission.CALL_PHONE",
+                    "android.permission.READ_CONTACTS"
+                  }, 1);
                   return;
                 }
-                if (getPreferences(0).getString("key", "").isEmpty()) { settings(); return; }
+                if (getPreferences(0).getString("key", "").isEmpty()) {
+                  settings();
+                  return;
+                }
                 on = true;
                 button.setText("R7 Stop");
                 listen();
               });
+
               android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
-              if (!getPreferences(0).getBoolean("pinned", false) && sm.isRequestPinShortcutSupported()
+              if (sm != null && !getPreferences(0).getBoolean("pinned", false) && sm.isRequestPinShortcutSupported()
                   && !Intent.ACTION_ASSIST.equals(getIntent().getAction())) {
                 sm.requestPinShortcut(new android.content.pm.ShortcutInfo.Builder(this, "r7")
                   .setShortLabel("R7")
-                  .setIcon(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now))
+                  .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
                   .setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN))
                   .build(), null);
                 getPreferences(0).edit().putBoolean("pinned", true).apply();
               }
+
               if (Intent.ACTION_ASSIST.equals(getIntent().getAction())
                   && checkSelfPermission("android.permission.RECORD_AUDIO") == 0) {
                 once = on = awake = true;
@@ -182,8 +277,26 @@ jobs:
               }
             }
 
+            @Override protected void onStart() {
+              super.onStart();
+              visible = true;
+              if (on) listen();
+            }
+
+            @Override protected void onStop() {
+              super.onStop();
+              visible = false;
+              ear.cancel();
+            }
+
+            @Override protected void onDestroy() {
+              super.onDestroy();
+              if (ear != null) ear.destroy();
+              if (voice != null) voice.shutdown();
+            }
+
             void listen() {
-              if (!on || !visible) return;
+              if (!on || !visible || ear == null) return;
               Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
               i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
               i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
@@ -194,21 +307,137 @@ jobs:
             void stop() {
               on = false;
               awake = false;
-              ear.cancel();
-              voice.stop();
+              if (ear != null) ear.cancel();
+              if (voice != null) voice.stop();
               button.setText("R7 Start");
             }
 
-            void show(String s) { log.setText(s + "\n\n" + log.getText()); }
+            void show(String s) {
+              ui.post(() -> log.setText(s + "\n\n" + log.getText()));
+            }
 
             void say(String s) {
               show("R7: " + s);
+              if (voice == null) return;
               voice.setSpeechRate((getPreferences(0).getInt("rate", 5) + 5) / 10f);
               voice.setPitch((getPreferences(0).getInt("pitch", 5) + 5) / 10f);
               if (on) voice.speak(s, TextToSpeech.QUEUE_FLUSH, null, "r7");
             }
 
             static boolean has(String text, String regex) {
+              return java.util.regex.Pattern.compile(regex).matcher(text).find();
+            }
+
+            String wake() {
+              String n = getPreferences(0).getString("name", "");
+              return n.isEmpty() ? WAKE : "(?i)" + java.util.regex.Pattern.quote(n) + "|" + WAKE.substring(4);
+            }
+
+            EditText field(LinearLayout v, String label, String pref, int type) {
+              TextView t = new TextView(this);
+              t.setText(label);
+              EditText e = new EditText(this);
+              e.setInputType(type);
+              e.setText(getPreferences(0).getString(pref, ""));
+              v.addView(t);
+              v.addView(e);
+              return e;
+            }
+
+            SeekBar slider(LinearLayout v, String label, String pref) {
+              TextView t = new TextView(this);
+              t.setText(label);
+              SeekBar b = new SeekBar(this);
+              b.setMax(20);
+              b.setProgress(getPreferences(0).getInt(pref, 5));
+              v.addView(t);
+              v.addView(b);
+              return b;
+            }
+
+            CheckBox tick(LinearLayout v, String label, String pref, boolean start) {
+              CheckBox c = new CheckBox(this);
+              c.setText(label);
+              c.setChecked(getPreferences(0).getBoolean(pref, start));
+              v.addView(c);
+              return c;
+            }
+
+            void settings() {
+              LinearLayout v = new LinearLayout(this);
+              v.setOrientation(LinearLayout.VERTICAL);
+              v.setPadding(50, 20, 50, 20);
+              EditText k = field(v, "Gemini API key", "key", 129);
+              EditText name = field(v, "Assistant ka doosra naam (R7 bhi chalega)", "name", 1);
+              SeekBar rate = slider(v, "Bolne ki raftaar", "rate");
+              SeekBar pitch = slider(v, "Awaaz patli / bhari", "pitch");
+              CheckBox need = tick(v, "Kaam se pehle naam bolna zaroori", "wake", true);
+              CheckBox english = tick(v, "Jawab English mein", "english", false);
+              ScrollView sv = new ScrollView(this);
+              sv.addView(v);
+              new android.app.AlertDialog.Builder(this).setTitle("Settings").setView(sv)
+                .setPositiveButton("Save", (d, w) -> getPreferences(0).edit()
+                  .putString("key", k.getText().toString().trim())
+                  .putString("name", name.getText().toString().trim())
+                  .putInt("rate", rate.getProgress()).putInt("pitch", pitch.getProgress())
+                  .putBoolean("wake", need.isChecked()).putBoolean("english", english.isChecked()).apply())
+                .setNegativeButton("Cancel", null).show();
+            }
+
+            void heard(String q) {
+              if (!awake && getPreferences(0).getBoolean("wake", true) && !has(q, wake())) { listen(); return; }
+              q = q.replaceAll(wake(), "").trim();
+              if (q.isEmpty()) { awake = true; say("जी, क्या मदद करूँ?"); return; }
+              awake = false;
+              show("Aap: " + q);
+              try { run(q, q.toLowerCase()); }
+              catch (Exception e) { show(String.valueOf(e.getMessage())); say("यह काम नहीं हो सका"); }
+            }
+
+            void go(Intent i, String msg) {
+              try {
+                startActivity(i);
+                say(msg);
+              } catch (Exception e) {
+                say("यह ऐप या सुविधा मौजूद नहीं है");
+              }
+            }
+
+            void run(String q, String t) throws Exception {
+              SharedPreferences p = getPreferences(0);
+              if (has(t, "\\b(password|passcode|pin|otp)\\b")) {
+                say("पासवर्ड, पिन या ओटीपी मैं नहीं बताता");
+              } else if (has(t, "\\bnotes?\\b|\\blist\\b")) {
+                if (has(t, "delete|clear|saaf")) { p.edit().remove("notes").apply(); say("सारे नोट्स हटा दिए"); }
+                else if (has(t, "sunao|read|batao|dikhao")) say("आपके नोट्स: " + p.getString("notes", "कुछ नहीं"));
+                else { p.edit().putString("notes", p.getString("notes", "") + q + ". ").apply(); say("नोट लिख लिया"); }
+              } else if (has(t, "timer")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(t);
+                if (!m.find()) { say("कितने मिनट? आर सेवन के साथ दोबारा बोलें"); return; }
+                int n = Integer.parseInt(m.group()) * (has(t, "second") ? 1 : 60);
+                go(new Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, n)
+                  .putExtra(AlarmClock.EXTRA_SKIP_UI, true), "टाइमर लगा दिया");
+              } else if (has(t, "alarm|reminder|yaad dila")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,2})(?:[: .](\\d{2}))?").matcher(t);
+                if (has(t, "band|off|cancel") || !m.find()) { go(new Intent(AlarmClock.ACTION_SHOW_ALARMS), "अलार्म की लिस्ट"); return; }
+                int h = Integer.parseInt(m.group(1));
+                if (has(t, "p\\.?m|shaam|raat") && h < 12) h += 12;
+                int min = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+                go(new Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h)
+                  .putExtra(AlarmClock.EXTRA_MINUTES, min).putExtra(AlarmClock.EXTRA_MESSAGE, q),
+                  "अलार्म " + h + " बज कर " + min + " मिनट");
+              } else if (has(t, "\\bcall\\b")) {
+                if (has(t, "\\bend\\b|kaat|cut|band")) say("कॉल काटना अभी इस ऐप में नहीं है");
+                else call(t.replaceAll("\\b(call|karo|kar do|lagao|milao|ko)\\b", "").trim());
+              } else if (has(t, "message|sms|whatsapp.*(likho|bhejo)")) {
+                String text = q.replaceAll("(?i)\\b(message|sms|whatsapp|likho|bhejo|karo)\\b", "").trim();
+                boolean wa = has(t, "whatsapp");
+                Intent i = new Intent(wa ? Intent.ACTION_VIEW : Intent.ACTION_SENDTO,
+                  Uri.parse(wa ? "whatsapp://send?text=" + Uri.encode(text) : "smsto:"));
+                if (!wa) i.putExtra("sms_body", text);
+                go(i, "मैसेज तैयार है, भेजने का बटन आप दबाएँ");
+              } else if (has(t, "torch")) {
+                boolean off = has(t, "\\b       static boolean has(String text, String regex) {
               return java.util.regex.Pattern.compile(regex).matcher(text).find();
             }
 
